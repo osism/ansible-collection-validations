@@ -66,6 +66,17 @@ tempest_flavor_alt:
   ram: 2048
   disk: 2
 
+# Highest API microversion tempest may request. Tempest runs every test whose
+# microversion range overlaps the configured one and never asks the cloud what
+# it supports, so "latest" makes it run tests for microversions newer than the
+# deployment and fail them (406 Not Acceptable). tasks/main.yml therefore reads
+# each value from the API's version document, as devstack pins it per branch
+# for the same reason. Set a variable explicitly to override that, e.g. to
+# "latest" for the newest release:
+# tempest_compute_max_microversion: "2.103"
+# tempest_volume_max_microversion: "3.71"
+# tempest_placement_max_microversion: "1.39"
+
 tempest_volume_device_name: sdb
 tempest_resize: true
 tempest_compute_build_timeout: 600

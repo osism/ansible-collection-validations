@@ -31,7 +31,7 @@ build_timeout = {{ tempest_compute_build_timeout}}
 min_compute_nodes = {{ tempest_min_compute_nodes }}
 
 min_microversion = "2.2"
-max_microversion = "latest"
+max_microversion = "{{ _compute_max_microversion }}"
 
 volume_device_name = {{ tempest_volume_device_name }}
 
@@ -75,6 +75,9 @@ build_timeout = {{ tempest_image_build_timeout }}
 
 {% if tempest_enable_barbican | bool -%}
 [key_manager]
+{# barbican reports its maximum microversion only to a request that already
+    asks for 1.1, and that maximum has been 1.1 since 2022, so it is not
+    discovered like compute, volume and placement. #}
 min_microversion = "1.0"
 max_microversion = "latest"
 {%- endif %}
@@ -113,9 +116,12 @@ container_sync_timeout = {{ tempest_container_sync_timeout }}
 build_timeout = {{ tempest_object_build_timeout }}
 {%- endif %}
 
+{% if tempest_enable_nova | bool -%}
 [placement]
 min_microversion = "1.0"
-max_microversion = "latest"
+max_microversion = "{{ _placement_max_microversion }}"
+{%- endif %}
+
 
 [scenario]
 img_file = {{ tempest_img_file }}
@@ -150,6 +156,6 @@ volume_type =  {{ tempest_volume_type }}
 storage_protocol = {{ tempest_storage_protocol }}
 volume_size =  {{ tempest_volume_size }}
 min_microversion = "3.0"
-max_microversion = "latest"
+max_microversion = "{{ _volume_max_microversion }}"
 volume_multiattach = {{ tempest_volume_multiattach }}
 {%- endif %}

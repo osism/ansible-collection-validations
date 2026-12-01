@@ -116,9 +116,29 @@
         tempest_enable_octavia: "{{ tempest_enable_octavia | default('load-balancer' in _types) }}"
         tempest_enable_swift: "{{ tempest_enable_swift | default('object-store' in _types) }}"
 
-- name: Resolve img_file, network api extensions or octavia providers
+# The APIs whose highest microversion is read from the cloud (see
+# tempest_*_max_microversion in defaults/main.yml). An API is left out when its
+# service is disabled or the operator has set its value explicitly.
+- name: Select the APIs whose maximum microversion is discovered
+  ansible.builtin.set_fact:
+    _microversion_apis: >-
+      {{
+        ([{'name': 'compute', 'types': ['compute']}]
+         if tempest_enable_nova | bool and tempest_compute_max_microversion is undefined else [])
+        +
+        ([{'name': 'volume', 'types': ['block-storage', 'volumev3']}]
+         if tempest_enable_cinder | bool and tempest_volume_max_microversion is undefined else [])
+        +
+        ([{'name': 'placement', 'types': ['placement']}]
+         if tempest_enable_nova | bool and tempest_placement_max_microversion is undefined else [])
+      }}
+
+- name: Resolve img_file, network api extensions, octavia providers or max microversions
   when:
-    - tempest_img_file is undefined or tempest_api_extensions is undefined or (tempest_enable_octavia | bool and tempest_loadbalancer_enabled_provider_drivers is undefined)
+    - >-
+      tempest_img_file is undefined or tempest_api_extensions is undefined
+      or (tempest_enable_octavia | bool and tempest_loadbalancer_enabled_provider_drivers is undefined)
+      or _microversion_apis | length > 0
   block:
     - name: Get auth token
       delegate_to: localhost
@@ -200,6 +220,30 @@
         method: GET
         url: "{{ _endpoints.json.endpoints | selectattr('interface', 'equalto', 'public') | selectattr('service_id', 'equalto', service_id) | map(attribute='url') | first }}/v2.0/lbaas/providers"
       register: _octavia_providers
+
+    # The version document at the root of each API lists its versions; the
+    # CURRENT one carries the highest microversion the deployment serves.
+    # cinder answers the root with 300 Multiple Choices, the others with 200.
+    # The root is the endpoint without its trailing API version and project
+    # template (".../v2.1", ".../v3/%(project_id)s"; /v3/endpoints returns the
+    # templates unsubstituted), so a service mounted under a path keeps it,
+    # even one that looks like a version (https://gw.example/v1/compute/v2.1).
+    - name: Get API version documents
+      delegate_to: localhost
+      loop: "{{ _microversion_apis }}"
+      loop_control:
+        label: "{{ item.name }}"
+      vars:
+        service_id: "{{ _service_catalog.services | selectattr('type', 'in', item.types) | selectattr('is_enabled', 'truthy') | map(attribute='id') | first }}"
+        endpoint: "{{ _endpoints.json.endpoints | selectattr('interface', 'equalto', 'public') | selectattr('service_id', 'equalto', service_id) | map(attribute='url') | first }}"
+      ansible.builtin.uri:
+        headers: *os_auth_headers
+        method: GET
+        url: "{{ endpoint | regex_replace('^(.*?)(/v[0-9][0-9.]*(/[%$]\\(\\w+\\)s)?)?/*$', '\\1/') }}"
+        status_code:
+          - 200
+          - 300
+      register: _version_documents
   always:
     - name: Revoke token
       delegate_to: localhost
@@ -229,6 +273,29 @@
       {{ _octavia_providers.json.providers | map(attribute='name')
          | zip(_octavia_providers.json.providers | map(attribute='description'))
          | map('join', ':') | list }}
+
+# nova and cinder report the highest microversion as "version", placement as
+# "max_version".
+- name: Read the maximum microversion of each API
+  loop: "{{ _version_documents.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  vars:
+    _current: "{{ item.json.versions | default([]) | selectattr('status', 'equalto', 'CURRENT') | list }}"
+    _max: "{{ (_current | first).max_version | default((_current | first).version) if _current else '' }}"
+  ansible.builtin.set_fact:
+    _max_microversions: "{{ _max_microversions | default({}) | combine({item.item.name: _max}) }}"
+
+- name: Assert a maximum microversion was found for each API
+  loop: "{{ _microversion_apis }}"
+  loop_control:
+    label: "{{ item.name }}"
+  ansible.builtin.assert:
+    that:
+      - _max_microversions[item.name] is match('^[0-9]+\.[0-9]+$')
+    fail_msg: >-
+      The {{ item.name }} API did not report a maximum microversion in its version
+      document. Set tempest_{{ item.name }}_max_microversion explicitly.
 
 - name: Set fact for config option img_file
   delegate_to: localhost
@@ -338,6 +405,10 @@
             _flavors_created.results | map(attribute='flavor') | map(attribute='id') | last
           }}
         _floating_ip_network_id: "{{ _floating_networks.networks | selectattr('is_router_external', 'truthy', 'convert_bool=True') | map(attribute='id') | first }}"
+        _discovered: "{{ _max_microversions | default({}) }}"
+        _compute_max_microversion: "{{ tempest_compute_max_microversion | default(_discovered.compute) }}"
+        _volume_max_microversion: "{{ tempest_volume_max_microversion | default(_discovered.volume) }}"
+        _placement_max_microversion: "{{ tempest_placement_max_microversion | default(_discovered.placement) }}"
       ansible.builtin.template:
         src: tempest.conf.j2
         dest: "{{ tempest_workdir }}/etc/tempest.conf"

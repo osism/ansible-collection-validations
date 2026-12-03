@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 This file was started on March 15, 2022. Changes prior to this date are not included in the CHANGELOG.
 
+## [v0.20261202.1] - 2026-12-02
+
+### Fixed
+- Discover compute, volume and placement max microversions from the cloud APIs instead of assuming latest, preventing tempest test failures on releases where the deployment does not support every known microversion (osism/ansible-collection-validations#303)
+
+### Dependencies
+- molecule 26.11.0 → 26.11.1 (osism/ansible-collection-validations#302)
+
 ## [v0.20261125.0] - 2026-11-25
 
 ### Added

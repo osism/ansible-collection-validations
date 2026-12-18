@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 This file was started on March 15, 2022. Changes prior to this date are not included in the CHANGELOG.
 
+## [v0.20261218.0] - 2026-12-18
+
+### Dependencies
+- molecule 26.11.1 → 26.12.0 (osism/ansible-collection-validations#305)
+
 ## [v0.20261202.1] - 2026-12-02
 
 ### Fixed
